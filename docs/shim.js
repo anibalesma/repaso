@@ -77,5 +77,14 @@
     try { return JSON.parse(m[0]); } catch (e) { throw err('invalid_json', { text: r.text }); }
   };
   sample.limits = async () => ({ maxPromptBytes: 262144, images: { maxCount: 4, maxInputBytes: 20e6, mediaTypes: ['image/jpeg', 'image/png', 'image/webp'] } });
+
+  // Small link to replace the saved key
+  addEventListener('DOMContentLoaded', () => {
+    const b = document.createElement('button'); b.type = 'button';
+    b.textContent = L('Cambiar clave de IA', 'Canvia la clau d\'IA', 'Change AI key');
+    b.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:9998;font:12px system-ui,sans-serif;padding:4px 10px;border-radius:12px;border:1px solid #ccd;background:#fff;opacity:.8;cursor:pointer';
+    b.onclick = () => askKey().catch(() => {});
+    document.body.appendChild(b);
+  });
   window.claude = { use: async n => (n === 'sample' ? sample : null) };
 })();
