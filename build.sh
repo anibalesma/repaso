@@ -1,6 +1,7 @@
 #!/bin/sh
-# Builds the standalone web page: same index.html plus the AI shim (runs only when window.claude is absent).
+# Builds the standalone web page in docs/ (served by GitHub Pages): index.html plus the Gemini shim.
 set -e
-mkdir -p public
-awk '/^<script>$/ && !d {print "<script src=\"shim.js\"></script>"; d=1} {print}' index.html > public/index.html
-grep -q 'shim.js' public/index.html
+mkdir -p docs
+cp shim-gemini.js docs/shim.js
+awk '/^<script>$/ && !d {print "<script src=\"shim.js\"></script>"; d=1} {print}' index.html > docs/index.html
+grep -q 'shim.js' docs/index.html

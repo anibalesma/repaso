@@ -1,31 +1,42 @@
-// Tests the web build: API handler (Anthropic call mocked) and the browser shim against it.
+// Web build: the app + Gemini shim, with Google's API mocked. Checks the request shapes and error mapping.
 const http = require('http'), fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
-process.env.ANTHROPIC_API_KEY = 'test-key'; process.env.ACCESS_CODE = 'abc'; process.env.RATE_PER_MIN = '1000';
-const handler = require('../api/ai.js');
-const R = []; const ok = (n, c) => R.push((c ? 'PASS ' : 'FAIL ') + n);
-let upstream = null;
-global.fetch = async (u, o) => { upstream = JSON.parse(o.body); upstream.key = o.headers['x-api-key']; return { ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: '{"a":1}' }], stop_reason: 'end_turn' }) }; };
-const call = async (body, h = {}) => { let st, out; await handler({ method: 'POST', headers: h, body }, { status: s => (st = s, { json: j => (out = j) }) }); return { st, out }; };
+const R = []; const ok = (n, c, i = '') => R.push((c ? 'PASS ' : 'FAIL ') + n + (c ? '' : ' ' + i));
 (async () => {
-  let r = await call({ messages: [{ role: 'user', content: 'hola' }] }); ok('no access code -> 401', r.st === 401 && r.out.code === 'not_granted');
-  r = await call({ messages: [{ role: 'user', content: 'hola' }], tier: 'quick' }, { 'x-access-code': 'abc' }); ok('valid -> 200 and quick model', r.st === 200 && r.out.text === '{"a":1}' && /haiku/.test(upstream.model) && upstream.key === 'test-key');
-  r = await call({ messages: [{ role: 'system', content: 'x' }] }, { 'x-access-code': 'abc' }); ok('bad role rejected', r.st === 400);
-  r = await call({ messages: [{ role: 'user', content: 'x'.repeat(300000) }] }, { 'x-access-code': 'abc' }); ok('oversize rejected', r.st === 400);
-  r = await call({ messages: [{ role: 'user', content: [{ type: 'image', source: { media_type: 'text/html', data: 'x' } }] }] }, { 'x-access-code': 'abc' }); ok('non-image rejected', r.st === 400);
-  // browser shim
-  const srv = http.createServer((q, s) => { const f = path.join(__dirname, '../public', q.url === '/' ? 'index.html' : q.url.split('#')[0]); if (!fs.existsSync(f)) { s.statusCode = 404; return s.end(); } s.setHeader('content-type', f.endsWith('.js') ? 'text/javascript' : 'text/html'); s.end(fs.readFileSync(f)); }).listen(0);
+  const srv = http.createServer((q, s) => { const f = path.join(__dirname, '../docs', q.url === '/' ? 'index.html' : q.url.split('#')[0]); if (!fs.existsSync(f)) { s.statusCode = 404; return s.end(); } s.setHeader('content-type', f.endsWith('.js') ? 'text/javascript' : 'text/html'); s.end(fs.readFileSync(f)); }).listen(0);
   const port = srv.address().port, b = await chromium.launch(), c = await b.newContext({ locale: 'es-ES' });
   await c.route(/cdnjs|fonts/, x => x.abort());
   const p = await c.newPage(), errs = []; p.on('pageerror', e => errs.push(e.message));
-  let seen = null; await p.route('**/api/ai', async rt => { seen = rt.request().headers()['x-access-code'] || null; const body = JSON.parse(rt.request().postData()); if (seen !== 'abc') return rt.fulfill({ status: 401, json: { code: 'not_granted' } }); rt.fulfill({ json: { text: 'Respuesta de ' + body.messages.length + ' mensajes', truncated: false } }); });
-  p.on('dialog', d => d.accept('abc'));
+  const calls = []; let mode = 'ok';
+  await p.route('https://generativelanguage.googleapis.com/**', async rt => {
+    const req = rt.request(), url = req.url(), key = req.headers()['x-goog-api-key']; calls.push({ url, key, body: req.postData() && JSON.parse(req.postData()) });
+    if (/\/models\?/.test(url)) return rt.fulfill({ json: { models: [{ name: 'models/gemini-x-flash-lite', supportedGenerationMethods: ['generateContent'] }, { name: 'models/gemini-x-flash', supportedGenerationMethods: ['generateContent'] }, { name: 'models/gemini-x-flash-image', supportedGenerationMethods: ['generateContent'] }, { name: 'models/embed', supportedGenerationMethods: ['embedContent'] }] }, headers: { 'access-control-allow-origin': '*' } });
+    if (mode === '429') return rt.fulfill({ status: 429, json: { error: { status: 'RESOURCE_EXHAUSTED' } }, headers: { 'access-control-allow-origin': '*' } });
+    if (mode === 'badkey') return rt.fulfill({ status: 400, json: { error: { message: 'API key not valid' } }, headers: { 'access-control-allow-origin': '*' } });
+    const json = req.postData().includes('responseMimeType');
+    rt.fulfill({ json: { candidates: [{ content: { parts: [{ text: json ? '```json\n{"a":1}\n```' : 'hola' }] }, finishReason: 'STOP' }] }, headers: { 'access-control-allow-origin': '*' } });
+  });
+  p.on('dialog', d => d.accept('KEY123'));
   await p.goto(`http://localhost:${port}/`); await p.waitForSelector('[data-f=name]');
-  const o = await p.evaluate(async () => { const s = await window.claude.use('sample'), t = await s('hola'); localStorage.removeItem('repaso-access'); return { t: t.text, none: await window.claude.use('db') }; });
-  ok('shim answers and asks code once', /Respuesta/.test(o.t) && seen === 'abc'); ok('shim offers no db/user (local storage mode)', o.none === null);
-  await p.fill('[data-f=name]', 'Leo'); await p.click('[data-act=obnext]'); await p.click('text=ESO'); await p.click('label:has-text("3º")'); await p.click('[data-act=obnext]'); await p.fill('[data-sub="0"][data-k=name]', 'Física');
-  ok('app says data is only in this browser', /Solo en este navegador/.test(await p.textContent('#sync')));
-  ok('no JS errors', errs.length === 0);
+  const r = await p.evaluate(async () => {
+    const s = await window.claude.use('sample'), out = {};
+    out.t = (await s([{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }, { role: 'user', content: 'c' }])).text;
+    out.j = await s.json('dame json', { modelTier: 'quick' });
+    out.i = (await s('mira', { images: [new Blob(['x'], { type: 'image/png' })] })).text;
+    out.db = await window.claude.use('db'); return out;
+  });
+  const gen = calls.filter(x => /generateContent/.test(x.url));
+  ok('asks key once and sends it in header', calls.every(x => x.key === 'KEY123'));
+  ok('picks plain flash for text, skips image/embed models', /gemini-x-flash:generate/.test(gen[0].url));
+  ok('quick tier picks lite', /flash-lite:generate/.test(gen[1].url));
+  ok('assistant role mapped to model', gen[0].body.contents.map(x => x.role).join() === 'user,model,user');
+  ok('json uses responseMimeType and fenced output parsed', gen[1].body.generationConfig.responseMimeType === 'application/json' && r.j.a === 1);
+  ok('image sent as inline_data', gen[2].body.contents[0].parts.some(x => x.inline_data?.mime_type === 'image/png'));
+  ok('model list fetched once', calls.filter(x => /\/models\?/.test(x.url)).length === 2); // text + quick
+  ok('no db/user: local-only storage', r.db === null);
+  mode = '429'; const e1 = await p.evaluate(async () => { try { await (await window.claude.use('sample'))('x'); } catch (e) { return e.code } }); ok('429 -> rate_limited', e1 === 'rate_limited', e1);
+  mode = 'badkey'; const e2 = await p.evaluate(async () => { try { await (await window.claude.use('sample'))('x'); } catch (e) { return e.code } }); ok('bad key -> not_granted and key forgotten', e2 === 'not_granted' && await p.evaluate(() => !localStorage.getItem('repaso-gkey')), e2);
+  ok('no JS errors', errs.length === 0, errs.join('|'));
   await b.close(); srv.close();
   console.log(R.join('\n')); console.log(`\n${R.filter(x => x[0] === 'P').length}/${R.length} passed`);
 })().catch(e => { console.log(R.join('\n')); console.error('CRASH', e.message.split('\n')[0]); process.exit(1) });
