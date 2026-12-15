@@ -1,0 +1,23 @@
+const { chromium } = require('playwright');
+(async()=>{const b=await chromium.launch();const p=await b.newPage();await p.addInitScript(()=>localStorage.setItem('repaso-test','1'));await p.route(/cdnjs|fonts/,r=>r.abort());await p.goto('file:///home/user/web-estudio/index.html');
+const r=await p.evaluate(()=>{const C=window.RepasoCore,out=[],ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
+ const td=C.addDays('2026-12-15',0);
+ let c=C.srs({},2,td);ok('srs new knew -> 1 day',c.ivl===1&&c.due==='2026-12-16');
+ c=C.srs(c,2,td);ok('srs 2nd -> 3 days',c.ivl===3);c=C.srs(c,2,td);ok('srs 3rd -> ivl*ease',c.ivl===8);
+ c=C.srs(c,0,td);ok('srs lapse resets, due today',c.ivl===0&&c.due===td&&c.reps===0&&c.lapses===1);
+ ok('srs easy first -> 3',C.srs({},3,td).ivl===3);
+ const qs=C.normPoints([{points:1},{points:1},{points:1}]);ok('normPoints sums 10',Math.abs(qs.reduce((a,q)=>a+q.points,0)-10)<1e-9);
+ const qs2=C.normPoints([{points:7},{points:0.5},{points:0.5},{points:2}]);ok('normPoints uneven sums 10',Math.abs(qs2.reduce((a,q)=>a+q.points,0)-10)<1e-9);
+ // allowedDates uses real today: compute relative
+ const now=new Date(),T=d=>{const x=new Date(now);x.setDate(x.getDate()+d);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')};
+ const ad=C.allowedDates({when:'later',date:T(60),days:[5,6]});ok('allowedDates: weekend only, <=28, before exam',ad.length<=28&&ad.every(d=>C.wd(d)>=5&&d<T(60)));
+ ok('allowedDates soon -> today',C.allowedDates({when:'soon'}).length===1);
+ const plan={form:{min:60,days:[0,1,2,3,4,5,6]},exam:T(3),days:[{date:T(-2),sessions:[{id:'a',minutes:50,task:'x',done:false},{id:'b',minutes:50,task:'y',done:true}]},{date:T(-1),sessions:[{id:'c',minutes:50,task:'z'},{id:'d',minutes:50,task:'w'},{id:'e',minutes:50,task:'v'},{id:'f',minutes:50,task:'u'}]},{date:T(0),sessions:[{id:'g',minutes:20,task:'t'}]}],backlog:[]};
+ const res=C.reschedule(plan);const used={};for(const d of plan.days)used[d.date]=d.sessions.reduce((a,s)=>a+s.minutes,0);
+ ok('reschedule respects daily max',Object.entries(used).every(([d,m])=>d<T(0)||m<=60));
+ ok('reschedule keeps done, moves pending, backlog for no room',res.moved===2&&res.left===3&&plan.backlog.length===3&&plan.days.find(d=>d.date===T(-2)).sessions.length===1);
+ const rp=C.repairPlan({days:[{date:T(1),sessions:[{minutes:90,task:'a'},{minutes:25,task:'b'},{minutes:25,task:'c'}]},{date:'bad',sessions:[{task:'x'}]}]},{min:45,len:'short',days:[0,1,2,3,4,5,6]},[T(1)]);
+ ok('repairPlan clamps and drops',rp.days.length===1&&rp.days[0].sessions.reduce((a,s)=>a+s.minutes,0)<=45&&rp.fixes>=3);
+ let threw=false;try{C.validTest({questions:[{q:'a',options:['x','x','y','z'],correct:0,explain:'e'}]},1)}catch(e){threw=e.code==='bad_shape'}ok('validTest rejects duplicate options',threw);
+ ok('normPoints edge',(q=>Math.abs(q.reduce((a,x)=>a+x.points,0)-10)<1e-9&&q.every(x=>x.points>=0.25))(C.normPoints([{points:10},{points:0.1},{points:0.1}])));ok('esc',C.esc('<img onerror=x>"\'')==='&lt;img onerror=x&gt;&quot;&#39;');
+ return out});console.log(r.join('\n'));await b.close()})();
