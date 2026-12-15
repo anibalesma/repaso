@@ -7,11 +7,20 @@
   const L = (es, ca, en) => ({ es, ca, en }[(navigator.language || 'es').slice(0, 2)] || en);
   const b64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(blob); });
   const err = (code, extra) => Object.assign({ code }, extra);
-  function askKey() {
-    const k = prompt(L('Pega tu clave gratuita de Google Gemini (se consigue en aistudio.google.com/apikey). Se guarda solo en este navegador.',
-      'Enganxa la teva clau gratuïta de Google Gemini (aistudio.google.com/apikey). Es desa només en aquest navegador.',
-      'Paste your free Google Gemini key (get it at aistudio.google.com/apikey). It is stored only in this browser.'));
-    if (!k) throw err('not_granted'); localStorage.setItem(KEY, k.trim()); return k.trim();
+  // In-page form (window.prompt is blocked or hidden in many mobile browsers)
+  function askKey(why) {
+    return new Promise((ok, no) => {
+      const d = document.createElement('dialog');
+      d.style.cssText = 'max-width:440px;width:92%;border:0;border-radius:20px;padding:22px;font:16px system-ui,sans-serif';
+      d.innerHTML = `<form method="dialog"><h3 style="margin:0 0 8px">${L('Clave gratuita de Google Gemini', 'Clau gratuïta de Google Gemini', 'Free Google Gemini key')}</h3>
+        ${why ? `<p style="color:#c0392b;margin:0 0 8px">${why}</p>` : ''}
+        <p style="margin:0 0 10px">${L('Para usar la IA necesitas una clave gratuita: entra en', 'Per fer servir la IA necessites una clau gratuïta: entra a', 'To use the AI you need a free key: go to')} <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, ${L('crea una clave y pégala aquí. Se guarda solo en este navegador.', 'crea una clau i enganxa-la aquí. Es desa només en aquest navegador.', 'create a key and paste it here. It is stored only in this browser.')}</p>
+        <input id="gk" autocomplete="off" spellcheck="false" style="width:100%;box-sizing:border-box;padding:10px;font-size:16px;margin-bottom:12px" placeholder="AIza…">
+        <div style="display:flex;gap:8px;justify-content:flex-end"><button value="no" type="submit">${L('Cancelar', 'Cancel·la', 'Cancel')}</button><button value="yes" type="submit" style="font-weight:700">${L('Guardar', 'Desa', 'Save')}</button></div></form>`;
+      document.body.appendChild(d);
+      d.onclose = () => { const k = d.querySelector('#gk').value.trim(); d.remove(); if (d.returnValue === 'yes' && k) { localStorage.setItem(KEY, k); ok(k); } else no(err('not_granted')); };
+      d.showModal();
+    });
   }
   async function g(path, key, body, signal) {
     let r;
@@ -32,7 +41,7 @@
     const name = pick.name.replace(/^models\//, ''); localStorage.setItem(MODEL + (quick ? '-q' : ''), name); return name;
   }
   async function run(input, o, json) {
-    let key = localStorage.getItem(KEY) || askKey();
+    let key = localStorage.getItem(KEY) || await askKey();
     const msgs = typeof input === 'string' ? [{ role: 'user', content: input }] : input;
     const contents = msgs.map((m, i) => {
       const parts = [{ text: String(m.content) }];
@@ -46,7 +55,7 @@
       const c = j.candidates?.[0], text = (c?.content?.parts || []).map(p => p.text || '').join('');
       if (!text) throw err(c?.finishReason === 'SAFETY' ? 'refused' : 'empty_completion');
       return { text, truncated: c.finishReason === 'MAX_TOKENS' };
-    } catch (e) { if (e.code === 'not_granted') localStorage.removeItem(KEY); throw e; }
+    } catch (e) { if (e.code === 'not_granted') { const had = !!localStorage.getItem(KEY); localStorage.removeItem(KEY); if (had) { askKey(L('La clave no es válida. Prueba con otra.', 'La clau no és vàlida. Prova-ne una altra.', 'That key is not valid. Try another.')).catch(() => {}); } } throw e; }
   }
   async function sample(input, o = {}) { const r = await run(input, o, false); o.onText?.({ text: r.text, delta: r.text }); return r; }
   sample.json = async (input, o = {}) => {

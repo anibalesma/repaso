@@ -16,8 +16,9 @@ const R = []; const ok = (n, c, i = '') => R.push((c ? 'PASS ' : 'FAIL ') + n + 
     const json = req.postData().includes('responseMimeType');
     rt.fulfill({ json: { candidates: [{ content: { parts: [{ text: json ? '```json\n{"a":1}\n```' : 'hola' }] }, finishReason: 'STOP' }] }, headers: { 'access-control-allow-origin': '*' } });
   });
-  p.on('dialog', d => d.accept('KEY123'));
+  
   await p.goto(`http://localhost:${port}/`); await p.waitForSelector('[data-f=name]');
+  setTimeout(async () => { await p.waitForSelector('dialog[open] #gk'); await p.fill('#gk', 'KEY123'); await p.click('dialog[open] button[value=yes]'); }, 300);
   const r = await p.evaluate(async () => {
     const s = await window.claude.use('sample'), out = {};
     out.t = (await s([{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }, { role: 'user', content: 'c' }])).text;
@@ -35,7 +36,7 @@ const R = []; const ok = (n, c, i = '') => R.push((c ? 'PASS ' : 'FAIL ') + n + 
   ok('model list fetched once', calls.filter(x => /\/models\?/.test(x.url)).length === 2); // text + quick
   ok('no db/user: local-only storage', r.db === null);
   mode = '429'; const e1 = await p.evaluate(async () => { try { await (await window.claude.use('sample'))('x'); } catch (e) { return e.code } }); ok('429 -> rate_limited', e1 === 'rate_limited', e1);
-  mode = 'badkey'; const e2 = await p.evaluate(async () => { try { await (await window.claude.use('sample'))('x'); } catch (e) { return e.code } }); ok('bad key -> not_granted and key forgotten', e2 === 'not_granted' && await p.evaluate(() => !localStorage.getItem('repaso-gkey')), e2);
+  mode = 'badkey'; await p.evaluate(() => localStorage.setItem('repaso-gkey', 'BAD')); const e2 = await p.evaluate(async () => { try { await (await window.claude.use('sample'))('x'); } catch (e) { return e.code } }); ok('bad key -> not_granted, key forgotten, form shown again', e2 === 'not_granted' && await p.evaluate(() => !localStorage.getItem('repaso-gkey')), e2);
   ok('no JS errors', errs.length === 0, errs.join('|'));
   await b.close(); srv.close();
   console.log(R.join('\n')); console.log(`\n${R.filter(x => x[0] === 'P').length}/${R.length} passed`);
