@@ -3,7 +3,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
 const R = []; const ok = (n, c, i = '') => R.push((c ? 'PASS ' : 'FAIL ') + n + (c ? '' : ' ' + i));
 (async () => {
-  const srv = http.createServer((q, s) => { const f = path.join(__dirname, '../docs', q.url === '/' ? 'index.html' : q.url.split('#')[0]); if (!fs.existsSync(f)) { s.statusCode = 404; return s.end(); } s.setHeader('content-type', f.endsWith('.js') ? 'text/javascript' : 'text/html'); s.end(fs.readFileSync(f)); }).listen(0);
+  const srv = http.createServer((q, s) => { const f = path.join(__dirname, '../docs', q.url === '/' ? 'index.html' : q.url.split('#')[0].split('?')[0]); if (!fs.existsSync(f)) { s.statusCode = 404; return s.end(); } s.setHeader('content-type', f.endsWith('.js') ? 'text/javascript' : 'text/html'); s.end(fs.readFileSync(f)); }).listen(0);
   const port = srv.address().port, b = await chromium.launch(), c = await b.newContext({ locale: 'es-ES' });
   await c.route(/cdnjs|fonts/, x => x.abort());
   const p = await c.newPage(), errs = []; p.on('pageerror', e => errs.push(e.message));
