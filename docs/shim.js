@@ -33,18 +33,18 @@
     try { r = await fetch(API + path, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: body && JSON.stringify(body), signal }); }
     catch (e) { if (e?.name !== 'AbortError') report(L('No se pudo conectar con Google (red, bloqueo del navegador o extensión). ', 'No s\'ha pogut connectar amb Google. ', 'Could not reach Google (network, browser or extension block). ') + (e?.message || '')); throw e?.name === 'AbortError' ? err('cancelled') : err('upstream_error'); }
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) { report(`Google ${r.status}: ${j.error?.message || r.statusText || ''}`.slice(0, 300)); if (r.status === 429) throw err('rate_limited'); if ([400, 401, 403].includes(r.status) && /API key|PERMISSION|UNAUTHENTICATED|API_KEY/i.test(JSON.stringify(j))) throw err('not_granted'); throw err('upstream_error'); }
+    if (!r.ok) { const gm = `Google ${r.status}: ${j.error?.message || r.statusText || ''}`.slice(0, 300); if (r.status !== 404) report(gm); else console.warn('[Repaso IA]', gm); if (r.status === 429) throw err('rate_limited'); if ([400, 401, 403].includes(r.status) && /API key|PERMISSION|UNAUTHENTICATED|API_KEY/i.test(JSON.stringify(j))) throw err('not_granted'); throw err('upstream_error', { status: r.status, message: gm }); }
     return j;
   }
-  async function model(key, quick) {
-    const saved = localStorage.getItem(MODEL + (quick ? '-q' : ''));
-    if (saved) return saved;
+  // Candidate models, newest first; plain flash before lite (quick tier: lite first). A model that Google lists
+  // but refuses (404 "no longer available to new users") is skipped and the next one is tried.
+  async function models(key, quick) {
     const j = await g('models?pageSize=200', key);
-    const ok = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /flash/i.test(m.name) && !/(image|tts|live|audio|thinking|preview|exp|latest)/i.test(m.name) || false);
-    const lite = ok.filter(m => /lite/i.test(m.name)), full = ok.filter(m => !/lite/i.test(m.name));
-    const pick = (quick ? lite[0] || full[0] : full[0] || lite[0]) || ok[0];
-    if (!pick) throw err('capability_disabled');
-    const name = pick.name.replace(/^models\//, ''); localStorage.setItem(MODEL + (quick ? '-q' : ''), name); return name;
+    const ver = n => (n.match(/(\d+(?:\.\d+)?)/) || [0, 0])[1] * 1;
+    const ok = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /flash/i.test(m.name) && !/(image|tts|live|audio|thinking|preview|exp|latest|robotics|computer)/i.test(m.name))
+      .map(m => m.name.replace(/^models\//, '')).sort((x, y) => ver(y) - ver(x));
+    const lite = ok.filter(n => /lite/i.test(n)), full = ok.filter(n => !/lite/i.test(n));
+    return quick ? [...lite, ...full] : [...full, ...lite];
   }
   async function run(input, o, json) {
     let key = localStorage.getItem(KEY) || await askKey();
@@ -57,7 +57,15 @@
     for (const c of contents) c.parts = await Promise.all(c.parts.map(async p => p._b ? { inline_data: { mime_type: p._b.type || 'image/jpeg', data: await b64(p._b) } } : p));
     const body = { contents, generationConfig: { maxOutputTokens: 8000, ...(json ? { responseMimeType: 'application/json' } : {}) } };
     try {
-      const j = await g(`models/${await model(key, o.modelTier === 'quick')}:generateContent`, key, body, o.signal);
+      const tag = MODEL + (o.modelTier === 'quick' ? '-q' : ''), saved = localStorage.getItem(tag);
+      const list = saved ? [saved] : await models(key, o.modelTier === 'quick');
+      let j = null, last = null;
+      for (let i = 0; i < list.length && !j; i++) {
+        try { j = await g(`models/${list[i]}:generateContent`, key, body, o.signal); localStorage.setItem(tag, list[i]); }
+        catch (e) { last = e; if (e.status === 404) { localStorage.removeItem(tag); if (saved) return run(input, o, json); continue; } report(e.message || 'Google error'); throw e; }
+        if (i >= 4) break;
+      }
+      if (!j) { report((last && last.message) || 'No hay ningún modelo disponible con esta clave'); throw last || err('capability_disabled'); }
       const c = j.candidates?.[0], text = (c?.content?.parts || []).map(p => p.text || '').join('');
       if (!text) throw err(c?.finishReason === 'SAFETY' ? 'refused' : 'empty_completion');
       return { text, truncated: c.finishReason === 'MAX_TOKENS' };

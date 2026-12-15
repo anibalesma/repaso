@@ -37,6 +37,18 @@ const R = []; const ok = (n, c, i = '') => R.push((c ? 'PASS ' : 'FAIL ') + n + 
   ok('no db/user: local-only storage', r.db === null);
   mode = '429'; const e1 = await p.evaluate(async () => { try { await (await window.claude.use('sample'))('x'); } catch (e) { return e.code } }); ok('429 -> rate_limited', e1 === 'rate_limited', e1);
   mode = 'badkey'; await p.evaluate(() => localStorage.setItem('repaso-gkey', 'BAD')); const e2 = await p.evaluate(async () => { try { await (await window.claude.use('sample'))('x'); } catch (e) { return e.code } }); ok('bad key -> not_granted, key forgotten, form shown again', e2 === 'not_granted' && await p.evaluate(() => !localStorage.getItem('repaso-gkey')), e2);
+  // Google lists a model it no longer serves to new keys: the shim must fall back to the next one
+  await p.evaluate(() => { localStorage.setItem('repaso-gkey', 'KEY123'); localStorage.removeItem('repaso-gmodel'); localStorage.removeItem('repaso-gmodel-q'); document.getElementById('gemini-err')?.remove(); });
+  await p.unroute('https://generativelanguage.googleapis.com/**'); const tried = [];
+  await p.route('https://generativelanguage.googleapis.com/**', async rt => { const u = rt.request().url(), h = { 'access-control-allow-origin': '*' };
+    if (/\/models\?/.test(u)) return rt.fulfill({ json: { models: ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.5-flash-image'].map(n => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] })) }, headers: h });
+    const n = u.match(/models\/([^:]+):/)[1]; tried.push(n);
+    if (n !== 'gemini-3.5-flash-lite') return rt.fulfill({ status: 404, json: { error: { message: 'This model ' + n + ' is no longer available to new users' } }, headers: h });
+    rt.fulfill({ json: { candidates: [{ content: { parts: [{ text: 'ok' }] }, finishReason: 'STOP' }] }, headers: h }); });
+  const fb = await p.evaluate(async () => (await (await window.claude.use('sample'))('x')).text);
+  ok('falls back past refused models to the one that works', fb === 'ok' && tried.join() === 'gemini-3.5-flash,gemini-2.5-flash,gemini-3.5-flash-lite', tried.join());
+  ok('no yellow banner when a fallback worked', await p.evaluate(() => !document.getElementById('gemini-err')));
+  ok('working model remembered', await p.evaluate(() => localStorage.getItem('repaso-gmodel') === 'gemini-3.5-flash-lite'));
   ok('no JS errors', errs.length === 0, errs.join('|'));
   await b.close(); srv.close();
   console.log(R.join('\n')); console.log(`\n${R.filter(x => x[0] === 'P').length}/${R.length} passed`);
