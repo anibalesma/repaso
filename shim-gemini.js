@@ -8,6 +8,12 @@
   const b64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(blob); });
   const err = (code, extra) => Object.assign({ code }, extra);
   // In-page form (window.prompt is blocked or hidden in many mobile browsers)
+  function report(msg) {
+    console.warn('[Repaso IA]', msg);
+    let b = document.getElementById('gemini-err');
+    if (!b) { b = document.createElement('div'); b.id = 'gemini-err'; b.setAttribute('role', 'alert'); b.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:9999;background:#fff3cd;color:#3b2f00;border:2px solid #ffd23f;border-radius:14px;padding:10px 14px;font:14px system-ui,sans-serif;word-break:break-word'; b.onclick = () => b.remove(); document.body.appendChild(b); }
+    b.textContent = msg + '  (' + L('toca para cerrar', 'toca per tancar', 'tap to close') + ')';
+  }
   function askKey(why) {
     return new Promise((ok, no) => {
       const d = document.createElement('dialog');
@@ -25,9 +31,9 @@
   async function g(path, key, body, signal) {
     let r;
     try { r = await fetch(API + path, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: body && JSON.stringify(body), signal }); }
-    catch (e) { throw e?.name === 'AbortError' ? err('cancelled') : err('upstream_error'); }
+    catch (e) { if (e?.name !== 'AbortError') report(L('No se pudo conectar con Google (red, bloqueo del navegador o extensión). ', 'No s\'ha pogut connectar amb Google. ', 'Could not reach Google (network, browser or extension block). ') + (e?.message || '')); throw e?.name === 'AbortError' ? err('cancelled') : err('upstream_error'); }
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) { if (r.status === 429) throw err('rate_limited'); if ([400, 401, 403].includes(r.status) && /API key|PERMISSION|UNAUTHENTICATED|API_KEY/i.test(JSON.stringify(j))) throw err('not_granted'); throw err('upstream_error'); }
+    if (!r.ok) { report(`Google ${r.status}: ${j.error?.message || r.statusText || ''}`.slice(0, 300)); if (r.status === 429) throw err('rate_limited'); if ([400, 401, 403].includes(r.status) && /API key|PERMISSION|UNAUTHENTICATED|API_KEY/i.test(JSON.stringify(j))) throw err('not_granted'); throw err('upstream_error'); }
     return j;
   }
   async function model(key, quick) {
