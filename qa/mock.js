@@ -41,6 +41,25 @@
     if (/corrige un examen/.test(p)) { const n = (p.match(/Pregunta \d+ \(/g) || []).length; return { items: Array.from({ length: n }, (_, i) => ({ score: i === 0 ? 99 : 1, good: 'Bien', missing: 'Falta X', better: 'Mejor así' })) }; }
     if (/flashcards para/.test(p)) return { title: 'Mazo prueba', cards: [{ front: '¿Qué es la clorofila?', back: 'Pigmento verde', concept: 'clorofila' }, { front: '¿Qué es la clorofila?', back: 'dup', concept: 'x' }, { front: '¿Dónde ocurre el ciclo de Calvin?', back: 'Estroma', concept: 'Calvin' }, { front: '¿Qué produce la fase luminosa?', back: 'ATP y NADPH', concept: 'fase luminosa' }] };
     if (/Eres profesor de/.test(p)) return { title: 'Resumen de fotosíntesis', sections: [{ heading: 'Concepto', points: ['Fotosíntesis: proceso que produce glucosa', 'Ocurre en cloroplastos'] }, { heading: 'Vacía', points: [] }], gaps: ['No aparece la ecuación química'] };
+    if (/EJERCICIOS DE MATEMÁTICAS/.test(p)) {
+      const n = (p.match(/^\d+\. /gm) || []).length; window.__mxCalls = (window.__mxCalls || 0) + 1;
+      const H = ['Piensa en qué tipo de ecuación es', 'Usa la fórmula general', 'Calcula el discriminante: $25-24$'];
+      const S = [{ text: 'Identificamos a, b y c', calc: '' }, { text: 'Discriminante', calc: '(-5)^2-4*1*6 = 1' }, { text: 'Factorizamos', calc: '(x-2)(x-3) = x^2-5x+6' }];
+      const pool = [
+        { title: 'Ecuación completa', type: 'direct', difficulty: 1, concept: 'ecuaciones completas', statement: 'Resuelve $x^2-5x+6=0$.', parts: [{ kind: 'equation', mode: 'input', equation: 'x^2-5x+6=0', var: 'x', answer: '2; 3' }], hints: H, data: ['$a=1$'], goal: 'Hallar x', formula: '$x=(-b±sqrt(b^2-4ac))/(2a)$', steps: S, result: '$x=2$ y $x=3$', check: 'Sustituye' },
+        { title: 'Mal resuelto', type: 'direct', difficulty: 1, concept: 'ecuaciones completas', statement: 'Resuelve $x^2-7x+12=0$.', parts: [{ kind: 'equation', equation: 'x^2-7x+12=0', var: 'x', answer: '3' }], hints: H, steps: S },
+        { title: 'Descuento', type: 'context', difficulty: 2, concept: 'porcentajes', statement: 'Unas zapatillas cuestan 80 € y tienen un 15 % de descuento. ¿Cuánto pagas?', parts: [{ kind: 'compute', expr: '80*(1-0.15)', answer: '68', unit: '€', checks: ['ans/0.85 = 80'] }], hints: ['¿Qué parte pagas?', 'Multiplica por 0,85', '$80*0.85$'], data: ['80 €', '15 %'], goal: 'Precio final', formula: 'Precio·(1−d)', steps: [{ text: 'Pagas el 85 %', calc: '1-0.15 = 0.85' }, { text: 'Multiplica', calc: '80*0.85 = 68' }], result: '68 €', check: '$68/0.85 = 80$' },
+        { title: 'Factoriza', type: 'reason', difficulty: 2, concept: 'factorización', statement: 'Factoriza $x^2-9$.', parts: [{ kind: 'equivalent', expr: 'x^2-9', answer: '(x-3)(x+3)', form: 'factored', mode: 'steps' }], hints: ['Diferencia de cuadrados', '$a^2-b^2=(a-b)(a+b)$', '$9=3^2$'], data: ['$x^2-9$'], goal: 'Producto', formula: 'Diferencia de cuadrados', steps: [{ text: 'Es una diferencia de cuadrados', calc: '9 = 3^2' }, { text: 'Aplicamos', calc: '(x-3)(x+3) = x^2-9' }], result: '$(x-3)(x+3)$', check: 'Desarrolla' },
+        { title: 'Sistema', type: 'multi', difficulty: 2, concept: 'sistemas', statement: 'Resuelve el sistema $2x+y=7$, $x-y=2$. Luego calcula $x·y$.', parts: [{ ask: 'Solución del sistema', kind: 'system', equations: ['2x+y=7', 'x-y=2'], vars: ['x', 'y'], answer: 'x=3; y=1' }, { ask: 'Producto $x·y$', kind: 'compute', expr: '3*1', answer: '3', mode: 'choice', options: ['3', '4', '2', '7'], correct: 0 }], hints: H, data: ['dos ecuaciones'], goal: 'x e y', formula: 'Reducción', steps: [{ text: 'Sumamos', calc: '3*3 = 9' }, { text: 'Despejamos', calc: '' }], result: 'x=3, y=1', check: 'Sustituye' },
+        { title: 'Derivada', type: 'combo', difficulty: 3, concept: 'regla de la cadena', statement: 'Deriva $f(x)=sin(x^2)$.', angles: 'rad', parts: [{ kind: 'derivative', f: 'sin(x^2)', var: 'x', answer: '2x*cos(x^2)' }], hints: ['Función compuesta', 'Regla de la cadena', 'Derivada de $x^2$'], data: ['f'], goal: "f'", formula: 'Cadena', steps: [{ text: 'Exterior', calc: '' }, { text: 'Interior', calc: '' }], result: '$2x cos(x^2)$', check: '-' },
+        { title: 'Paso falso', type: 'exam', difficulty: 2, concept: 'fracciones', statement: 'Calcula $1/2+1/3$.', parts: [{ kind: 'compute', expr: '1/2+1/3', answer: '5/6' }], hints: H, steps: [{ text: 'Común denominador', calc: '1/2+1/3 = 2/5' }, { text: 'x' }] },
+      ];
+      const ex = [];
+      for (let i = 0; i < n; i++) ex.push(JSON.parse(JSON.stringify(pool[(i + (window.__mxCalls - 1) * 3) % pool.length])));
+      if (window.__mxAllBad) return { exercises: ex.map(e => ({ ...e, parts: [{ kind: 'compute', expr: '2+2', answer: '5' }] })) };
+      return { exercises: ex };
+    }
+    if (/Explica a un estudiante/.test(p)) return { wrong: 'El signo', why: 'Porque $-2$ no cumple', concept: 'ecuaciones', fix: 'Revisa', procedure: 'Factoriza' };
     return null;
   }
   const sample = async (input, opts = {}) => {

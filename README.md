@@ -7,10 +7,14 @@ Es un único `index.html` pensado para ejecutarse como **Artifact de Claude**. U
 
 No tiene servidor, login ni almacenamiento propios. Para publicarlo en un dominio propio hay que sustituir los adaptadores `AI` y `ST` por un backend real. Estado y pendientes: `docs/LANZAMIENTO.md`.
 
+## Modo Matemáticas
+Pestaña «Mates». La IA propone ejercicios en JSON y un motor matemático propio (`ME` en `index.html`) los verifica antes de enseñarlos: resultado, todas las soluciones de las ecuaciones, sistemas, derivadas, primitivas, integrales, límites, opciones de test y cada operación de la solución. Lo que no cuadra se descarta. Las respuestas del alumno se corrigen por equivalencia numérica, no comparando texto. Sesiones guardadas como documentos `mx-<id>`; al terminar se guarda un resultado `res-<id>` (kind `math`) que alimenta los puntos débiles.
+
 ## Pruebas (`qa/`)
 Playwright con una IA y base de datos simuladas (`mock.js`):
 - `unit.js` y `extra.js`: funciones puras (SRS, validación de tests, fechas, planes).
 - `e2e.js`: recorridos completos en escritorio y móvil.
+- `mates.js`: Modo Matemáticas (motor, verificación de ejercicios, práctica, examen, historial, calculadora; escritorio y móvil). `node qa/mates.js`.
 
 Las funciones internas solo se exponen con `?repasotest` o `localStorage['repaso-test']='1'`. `e2e.js` necesita `pdfjs-dist@3.11.174` descomprimido en `qa/package/` y rutas locales en `/tmp`; ajusta las constantes del principio.
 
